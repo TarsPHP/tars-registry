@@ -1,0 +1,41 @@
+name: PHP checks and tests
+
+on:
+  push:
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Check PHP syntax
+        run: find src -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Test registry
+        run: |
+          php <<'PHP'
+          <?php
+          require 'src/contract/StoreCacheInterface.php';
+          require 'src/RouteTable.php';
+          $table = (new ReflectionClass(Tars\registry\RouteTable::class))->newInstanceWithoutConstructor();
+          $table->swooleTable = new class {
+              private $rows = [];
+              public function set($key, $row) { $this->rows[$key] = $row; }
+              public function get($key) { return $this->rows[$key] ?? false; }
+          };
+          $route = ['host' => '127.0.0.1', 'port' => 1234];
+          $table->setRouteInfo('Demo', $route);
+          if ($table->getRouteInfo('Demo')['routeInfo'] !== $route || $table->getRouteInfo('missing') !== []) {
+              throw new RuntimeException('Route cache round trip failed');
+          }
+          PHP
